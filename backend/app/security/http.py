@@ -40,13 +40,18 @@ class AuthConfig:
         """Resolve only an explicitly allowed Host, including behind a TLS proxy."""
         from .origins import normalize_origin
         host=request.headers.get('host','')
+        forwarded = "null"; host0 = host
+        if os.getenv('TEACHER_TRUST_FORWARDED_HOST','0').strip().lower() in ('1','true','yes','on'):
+            forwarded=request.headers.get('x-forwarded-host','').strip()
+            if forwarded and ',' not in forwarded:
+                host=forwarded
         try:
             value=normalize_origin(self.origin.split(':',1)[0]+'://'+host)
             if not host or any(c in host for c in '/?#@'):raise ValueError()
         except ValueError:
-            raise AuthError(400,'HOST_INVALID','请使用允许的网站地址访问') from None
+            raise AuthError(400,'HOST_INVALID',f'请使用允许的网站地址访问. 当前是: {host}  -- {value} | host={host0}, forwarded={forwarded}') from None
         if self.enable_host_check and (value not in (self.allowed_origins or (self.origin,))):
-            raise AuthError(400,'HOST_INVALID',f'请使用允许的网站地址访问!  -> {self.allowed_origins},{self.origin}')
+            raise AuthError(400,'HOST_INVALID',f'请使用允许的网站地址访问! {value} -> {self.allowed_origins},{self.origin}  | host={host0}, forwarded={forwarded}')
         return value
 
     def origin_matches(self,request):
