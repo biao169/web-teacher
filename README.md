@@ -6,15 +6,22 @@
 
 ## 目录
 
+<!-- TOC -->
+
+
 1. [功能与网站入口](#1-功能与网站入口)
 2. [项目关键文件](#2-项目关键文件)
 3. [Windows 部署与使用](#3-windows-部署与使用)
 4. [Ubuntu/Debian 部署与管理](#4-ubuntudebian-部署与管理)
 5. [Cloudflare Worker 网页版部署](#5-cloudflare-worker-网页版部署)
-6. [后台使用与两站同步](#6-后台使用与两站同步)
-7. [缓存、登录与平台差异](#7-缓存登录与平台差异)
-8. [备份、更新与故障定位](#8-备份更新与故障定位)
-9. [进一步阅读](#9-进一步阅读)
+6. Altare平台部署
+7. [后台使用与两站同步](#6-后台使用与两站同步)
+8. [缓存、登录与平台差异](#7-缓存登录与平台差异)
+9. [备份、更新与故障定位](#8-备份更新与故障定位)
+10. [进一步阅读](#9-进一步阅读)
+
+<!-- /TOC -->
+
 
 ## 1. 功能与网站入口
 
@@ -577,9 +584,102 @@ python deploy/cloudflare/build.py deploy
 
 `bundle`/`verify-companions` 是不发布的打包验证；`cloud-check` 检查线上配置/凭据状态而非业务健康。不要把以上检查全部改成生产 Deploy command，也不要以 dry-run 通过代替线上运行验收。
 
-## 6. 后台使用与两站同步
 
-### 6.1 第一次登录后
+## 6.Altare 部署教程
+
+### 6.1. 连接 GitHub
+
+- 仓库：`biao169/web-teacher`
+- 分支：`web-py`
+- Python：3.12
+
+### 6.2. 安装命令（Build Command）
+
+```bash
+python -m pip install -r deploy/shared/requirements/requirements-vps.lock
+```
+
+### 6.3. 启动命令（Start Command）
+
+```bash
+python -m deploy.shared.service backend.entrypoints.vps:app --host 0.0.0.0 --port "$PORT" --limit-concurrency 4096
+```
+
+注意：并发限制使用 64（应该尽量大），避免静态资源请求出现 503。
+
+### 6.4. 添加环境变量
+
+进入 Altare → Apps → web-teacher → Settings → Variables。
+
+| Name | Value |
+|---|---|
+| `TEACHER_ORIGIN` | `https://...` |
+| `TEACHER_ALLOWED_ORIGINS` | 允许的域名列表，应该有分配的带卡端口的官方域名（https://sg-sgp07.altare.global:31171） |
+| `TEACHER_ENABLE_HOST_CHECK` | `1` 0为跳过域名验证 |
+| `TEACHER_TRUST_FORWARDED_HOST` | `0` 1为允许代理转发头来校验，会有安全风险。 |
+
+
+注意：
+
+- 必须添加 Altare 官方显示的访问域名。
+- 必须保留官方域名的端口号 `:3258`。
+- 多个域名使用英文逗号分隔。
+- `TEACHER_TRUST_FORWARDED_HOST=1` 是当前部署验证可正常访问和登录的代理兼容配置。使用前应确认 Altare 会覆盖客户端传入的转发 Host。
+
+### 6.5. 初始化数据库和管理员
+
+进入：
+
+`Apps → web-teacher → Jobs → Add Job → Command Job`
+
+添加管理员环境变量：
+
+| Name | Value |
+|---|---|
+| `ADMIN_USERNAME` | 自定义管理员账号 |
+| `ADMIN_PASSWORD` | 自定义管理员密码 |
+
+Job 名称：
+
+```text
+initialize-website
+```
+
+执行命令：
+
+```bash
+test -n "$ADMIN_USERNAME" && test -n "$ADMIN_PASSWORD" && python -m backend.cli init && printf '%s\n%s\n' "$ADMIN_PASSWORD" "$ADMIN_PASSWORD" | python -m backend.cli --username "$ADMIN_USERNAME" init-admin
+```
+
+成功标志：
+
+```text
+Native database ready; existing rows preserved.
+Administrator created.
+```
+
+说明：
+- 只需要初始化一次。
+- 不要设置定时执行。
+- 初始化完成后删除临时管理员密码环境变量。
+- 注意 Job 的密码输入回显警告及执行日志权限。
+
+## 6. 部署注意事项
+
+1. 数据库初始化与网站启动分开执行。
+2. 不要重复执行 `init-admin`。
+3. 不要执行 `reset-data`。
+4. 域名白名单必须包含 Altare 官方域名及完整端口。
+5. 保留 `--limit-concurrency 64`。
+6. 确认 SQLite 数据目录具有持久化存储能力。
+
+
+
+
+
+## 7. 后台使用与两站同步
+
+### 7.1 第一次登录后
 
 1. 在“网站设置”填写中英文站名、Logo、首页展示和 SEO 信息。
 2. 编辑教师、学生、成果等内容，设置启用/公开范围；先保存内容，再核对前台语言和附件显示。
@@ -592,7 +692,7 @@ python deploy/cloudflare/build.py deploy
 
 网站注册是否开放、留言、公开联系方式、首页精选、媒体保留策略、快传配额、外部服务顺序等主要在后台设置，**不是随便添加一个环境变量就会生效**。部署变量负责地址、资源绑定、运行控制与 Secrets；内容配置保存在数据库中。
 
-### 6.2 两站同步使用
+### 7.2 两站同步使用
 
 1. 在两站分别进入 `/admin/site-sync`，按界面生成/保存本站密钥及授权信息，填对端完整 HTTPS 主地址。
 2. 刷新授权并选择允许同步的模块，先执行连通性测试，再创建小范围手动任务。
@@ -602,7 +702,7 @@ python deploy/cloudflare/build.py deploy
 
 Ubuntu 在同一主服务内后台推进；Worker 沿用现有 Cron/内部推进/可选 Executor。`separate` 改变执行器部署，不改变同步协议，不代表应手工暴露 Executor 域名给访客。同步页显示的实际预算/模块及权限以当前后台为准，不把历史固定 Worker 数量或旧参数照搬到新部署。
 
-## 7. 缓存、登录与平台差异
+## 8. 缓存、登录与平台差异
 
 | 内容 | 浏览器成功缓存 | Worker 成功共享缓存 | Ubuntu 默认服务器行为 |
 | --- | --- | --- | --- |
@@ -622,15 +722,15 @@ Ubuntu 当前没有跨请求 HTML LRU/Read Model 结果缓存，默认 Nginx 片
 
 旧 `TEACHER_PUBLIC_CACHE_TTL_SECONDS`、`TEACHER_PUBLIC_PAGE_CACHE_TTL_SECONDS`、`TEACHER_PUBLIC_CACHE_MB`、`TEACHER_PUBLIC_NAV_PREFETCH_CONCURRENCY`、`TEACHER_WORKER_CACHE_MODE`、`TEACHER_WORKER_REQUEST_CACHE` 等开关已不用于当前公开策略。不要在创建时添加这些变量期待启用旧缓存模式，也不要增加缓存预热或高频扫描任务。
 
-## 8. 备份、更新与故障定位
+## 9. 备份、更新与故障定位
 
-### 8.1 备份
+### 9.1 备份
 
 - 本地服务器：备份实际主数据库、媒体/快传文件、存储配置、环境文件和自定义 systemd/代理配置。SQLite 使用一致性备份方式，或停服后复制；不要在写入期间只复制 `.sqlite3` 而忽略 WAL 一致性。
 - Worker：按 Cloudflare D1 的备份/恢复能力保存恢复点，备份 R2 对象，保留构建变量与私有 Secrets 的安全来源。回滚 Worker 代码不等于回滚 D1 数据。
 - 源码更新不保证自动生成完整业务备份；两站同步也不是误删恢复工具。
 
-### 8.2 常见问题
+### 9.2 常见问题
 
 | 问题 | 先检查 |
 | --- | --- |
@@ -646,7 +746,7 @@ Ubuntu 当前没有跨请求 HTML LRU/Read Model 结果缓存，默认 Nginx 片
 | 登录显示未更新 | 区分身份后台请求与主文档失败，核对实际部署版本；不要把前端身份显示当真实授权 |
 | 清缓存仍报错 | 检查真实生成/服务转发路径；purge不能修复模板、数据库或运行限额问题 |
 
-### 8.3 验证入口
+### 9.3 验证入口
 
 Windows 临时数据库验收：
 
@@ -674,7 +774,7 @@ python tests/probe_public_performance.py --local --output /tmp/teacher-public-pr
 
 实际 Windows、systemd、Cloudflare 的运行结果需在对应环境确认，离线预演不能证明线上 CPU、缓存跨节点失效或故障回退已通过。
 
-## 9. 进一步阅读
+## 10. 进一步阅读
 
 - [网站完整功能与操作](docs/README.md)
 - [源码、函数及路由索引](docs/SOURCE.md)
