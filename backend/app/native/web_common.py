@@ -108,7 +108,7 @@ def create_base(factory,static_root=None,*,areas=("shared","public","admin"),syn
         """核对Host并为响应设置安全策略和缓存控制。"""
         try:
             base=factory(request);base.config.valid_host(request)
-        except Error as exc:return no_store(HTMLResponse('请使用配置的网站地址访问',status_code=exc.status))
+        except Error as exc:return no_store(HTMLResponse(f'请使用配置的网站地址访问\n\n {exc}',status_code=exc.status))
         response=await call_next(request)
         if request.url.path.startswith(('/admin','/auth/','/api/','/transfer','/health')):
             response.headers['X-Robots-Tag']='noindex, nofollow'
