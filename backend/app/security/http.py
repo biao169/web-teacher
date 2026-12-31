@@ -11,7 +11,7 @@ class AuthConfig:
     origin:str
     secure:bool
     allowed_origins:tuple[str,...]=()
-     enable_host_check: bool = False
+    enable_host_check: bool = False
 
     @classmethod
     def from_origin(cls,origin,allowed_origins='',*,enable_host_check=False,):
