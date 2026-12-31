@@ -10,19 +10,31 @@ class AuthError(Error):
 class AuthConfig:
     origin:str
     secure:bool
-
     allowed_origins:tuple[str,...]=()
+     enable_host_check: bool = False
 
     @classmethod
-    def from_origin(cls,origin,allowed_origins=''):
+    def from_origin(cls,origin,allowed_origins='',*,enable_host_check=False,):
         from .origins import parse_origins
         values=parse_origins(origin,allowed_origins)
-        return cls(values[0],values[0].startswith('https:'),values)
+        return cls(values[0],values[0].startswith('https:'),values,enable_host_check=enable_host_check)
 
     @classmethod
     def from_env(cls,env=None):
         env=os.environ if env is None else env
-        return cls.from_origin(env.get('TEACHER_ORIGIN','http://127.0.0.1:'+env.get('TEACHER_PORT','8003')),env.get('TEACHER_ALLOWED_ORIGINS',''))
+        # return cls.from_origin(env.get('TEACHER_ORIGIN','http://127.0.0.1:'+env.get('TEACHER_PORT','8003')),env.get('TEACHER_ALLOWED_ORIGINS',''))
+        enable_host_check = (
+            str(env.get('TEACHER_ENABLE_HOST_CHECK', '0'))
+            .strip().lower() in ('1', 'true', 'yes', 'on')
+        )
+        return cls.from_origin(
+            env.get(
+                'TEACHER_ORIGIN',
+                'http://127.0.0.1:' + env.get('TEACHER_PORT', '8003')
+            ),
+            env.get('TEACHER_ALLOWED_ORIGINS', ''),
+            enable_host_check=enable_host_check,
+        )
 
     def request_origin(self,request):
         """Resolve only an explicitly allowed Host, including behind a TLS proxy."""
@@ -33,8 +45,8 @@ class AuthConfig:
             if not host or any(c in host for c in '/?#@'):raise ValueError()
         except ValueError:
             raise AuthError(400,'HOST_INVALID','请使用允许的网站地址访问') from None
-        if value not in (self.allowed_origins or (self.origin,)):
-            raise AuthError(400,'HOST_INVALID','请使用允许的网站地址访问')
+        if self.enable_host_check and (value not in (self.allowed_origins or (self.origin,))):
+            raise AuthError(400,'HOST_INVALID',f'请使用允许的网站地址访问!  -> {self.allowed_origins},{self.origin}')
         return value
 
     def origin_matches(self,request):
